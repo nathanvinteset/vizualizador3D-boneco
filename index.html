@@ -1,0 +1,888 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Voxel Figure on Red Armchair — 3D Viewer</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    /* Ensure smooth full-viewport layout without scrollbars */
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: #111318;
+      color: #f3f4f6;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    #canvas-container {
+      position: relative;
+      width: 100%;
+      height: 100%;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+    }
+
+    /* Custom range input styling for exploded view */
+    input[type="range"].explode-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      background: rgba(255, 255, 255, 0.14);
+      height: 6px;
+      border-radius: 9999px;
+      outline: none;
+    }
+
+    input[type="range"].explode-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: #fb923c;
+      border: 2px solid #ffffff;
+      cursor: pointer;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+      transition: transform 0.15s ease;
+    }
+
+    input[type="range"].explode-slider::-webkit-slider-thumb:hover {
+      transform: scale(1.12);
+    }
+  </style>
+</head>
+<body>
+  <div id="canvas-container">
+    <!-- Three.js WebGL Canvas Mount -->
+    <div id="scene-mount" class="w-full h-full"></div>
+
+    <!-- Top Header / Info Pill -->
+    <header class="pointer-events-none absolute top-3 left-3 right-3 sm:top-5 sm:left-5 sm:right-auto z-10 flex items-start justify-between gap-3">
+      <div class="pointer-events-auto bg-neutral-900/80 backdrop-blur-md border border-white/10 rounded-2xl px-4 py-3 shadow-xl max-w-sm">
+        <div class="flex items-center gap-2.5">
+          <span class="inline-block w-2.5 h-2.5 rounded-full bg-orange-400 shadow-[0_0_8px_rgba(251,146,60,0.8)]"></span>
+          <h1 class="text-sm sm:text-base font-semibold tracking-tight text-white">
+            Voxel Desk Miniature
+          </h1>
+        </div>
+        <p class="text-xs text-neutral-400 mt-1 leading-relaxed">
+          Drag to orbit · Scroll to zoom · Right-drag to pan
+        </p>
+      </div>
+    </header>
+
+    <!-- Floating Error / Status Toast -->
+    <div id="status-toast" class="hidden absolute top-20 left-1/2 -translate-x-1/2 z-20 bg-red-950/90 border border-red-500/40 text-red-200 text-xs sm:text-sm px-4 py-2.5 rounded-xl shadow-2xl backdrop-blur-md">
+    </div>
+
+    <!-- Bottom Control Dock -->
+    <section
+      aria-label="3D Viewer Controls"
+      class="absolute bottom-3 left-3 right-3 sm:bottom-5 sm:left-1/2 sm:-translate-x-1/2 sm:right-auto sm:w-auto sm:max-w-[95vw] z-10 bg-neutral-900/85 backdrop-blur-md border border-white/10 rounded-2xl p-3 sm:px-4 sm:py-3.5 shadow-2xl flex flex-col gap-3"
+    >
+      <!-- Camera Presets & Mode Toggles Row -->
+      <div class="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2">
+        <!-- Camera Presets -->
+        <div class="flex items-center bg-white/5 rounded-xl p-1 border border-white/5">
+          <span class="text-[11px] font-medium text-neutral-400 px-2 hidden md:inline">Camera</span>
+          <button
+            type="button"
+            data-preset="3/4"
+            class="preset-btn active-preset px-2.5 py-1.5 rounded-lg text-xs font-medium transition-all bg-orange-500 text-white shadow-sm"
+          >
+            3/4
+          </button>
+          <button
+            type="button"
+            data-preset="Front"
+            class="preset-btn px-2.5 py-1.5 rounded-lg text-xs font-medium transition-all text-neutral-300 hover:text-white hover:bg-white/10"
+          >
+            Front
+          </button>
+          <button
+            type="button"
+            data-preset="Side"
+            class="preset-btn px-2.5 py-1.5 rounded-lg text-xs font-medium transition-all text-neutral-300 hover:text-white hover:bg-white/10"
+          >
+            Side
+          </button>
+          <button
+            type="button"
+            data-preset="Top"
+            class="preset-btn px-2.5 py-1.5 rounded-lg text-xs font-medium transition-all text-neutral-300 hover:text-white hover:bg-white/10"
+          >
+            Top
+          </button>
+        </div>
+
+        <!-- Action Toggles -->
+        <div class="flex items-center gap-1.5 sm:gap-2">
+          <button
+            id="btn-rotate"
+            type="button"
+            class="px-3 py-2 rounded-xl text-xs font-medium border border-white/10 bg-white/5 text-neutral-200 hover:bg-white/10 transition-all flex items-center gap-1.5"
+          >
+            <svg class="w-3.5 h-3.5 text-orange-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+            </svg>
+            <span>Auto-Rotate: <strong id="rotate-state">Off</strong></span>
+          </button>
+
+          <button
+            id="btn-wireframe"
+            type="button"
+            class="px-3 py-2 rounded-xl text-xs font-medium border border-white/10 bg-white/5 text-neutral-200 hover:bg-white/10 transition-all flex items-center gap-1.5"
+          >
+            <svg class="w-3.5 h-3.5 text-sky-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
+            </svg>
+            <span>Wireframe: <strong id="wireframe-state">Off</strong></span>
+          </button>
+
+          <button
+            id="btn-reset"
+            type="button"
+            title="Reset View & Explode"
+            class="px-3 py-2 rounded-xl text-xs font-medium border border-white/10 bg-white/5 text-neutral-300 hover:text-white hover:bg-white/10 transition-all"
+          >
+            Reset
+          </button>
+        </div>
+      </div>
+
+      <!-- Exploded View Slider Row -->
+      <div class="flex items-center gap-3 px-1 pt-0.5 border-t border-white/10">
+        <label for="explode-slider" class="text-xs font-medium text-neutral-300 whitespace-nowrap flex items-center gap-1.5">
+          <span>Exploded View</span>
+          <span id="explode-percent" class="text-orange-400 font-semibold tabular-nums w-9 text-right">0%</span>
+        </label>
+        <input
+          id="explode-slider"
+          type="range"
+          min="0"
+          max="100"
+          value="0"
+          class="explode-slider w-full"
+        />
+      </div>
+    </section>
+  </div>
+
+  <!-- Import Map for Three.js and OrbitControls -->
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+    /**
+     * Helper to display non-blocking status/error messages in the UI toast.
+     */
+    function showMessage(msg) {
+      const toast = document.getElementById('status-toast');
+      if (!toast) return;
+      toast.textContent = msg;
+      toast.classList.remove('hidden');
+      clearTimeout(showMessage._timer);
+      showMessage._timer = setTimeout(() => {
+        toast.classList.add('hidden');
+      }, 4500);
+    }
+
+    /**
+     * Creates a subtle procedural canvas bump/roughness texture for a realistic
+     * 3D-printed matte/satin plastic finish without external image dependencies.
+     */
+    function createPlasticTexture() {
+      try {
+        const size = 128;
+        const canvas = document.createElement('canvas');
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext('2d');
+        const imgData = ctx.createImageData(size, size);
+        const data = imgData.data;
+
+        for (let y = 0; y < size; y++) {
+          // Subtle horizontal layer line nuance + fine micro-grain
+          const layerWave = Math.sin((y / size) * Math.PI * 32) * 8;
+          for (let x = 0; x < size; x++) {
+            const idx = (y * size + x) * 4;
+            const grain = (Math.random() - 0.5) * 14;
+            const val = Math.max(0, Math.min(255, 128 + layerWave + grain));
+            data[idx] = val;
+            data[idx + 1] = val;
+            data[idx + 2] = val;
+            data[idx + 3] = 255;
+          }
+        }
+        ctx.putImageData(imgData, 0, 0);
+
+        const tex = new THREE.CanvasTexture(canvas);
+        tex.wrapS = THREE.RepeatWrapping;
+        tex.wrapT = THREE.RepeatWrapping;
+        tex.repeat.set(4, 4);
+        tex.needsUpdate = true;
+        return tex;
+      } catch (err) {
+        return null;
+      }
+    }
+
+    /**
+     * Generates a procedural keycap texture for the miniature laptop base.
+     */
+    function createKeyboardTexture() {
+      try {
+        const canvas = document.createElement('canvas');
+        canvas.width = 256;
+        canvas.height = 256;
+        const ctx = canvas.getContext('2d');
+
+        // Light gray plastic palm rest & keyboard deck
+        ctx.fillStyle = '#dde1e7';
+        ctx.fillRect(0, 0, 256, 256);
+
+        // Recessed keyboard well
+        ctx.fillStyle = '#bcc2cc';
+        ctx.fillRect(24, 26, 208, 126);
+
+        // Individual blocky keycaps
+        const rows = 4;
+        const cols = 11;
+        const padX = 32;
+        const padY = 34;
+        const cellW = (256 - padX * 2) / cols;
+        const cellH = (126 - 16) / rows;
+
+        for (let r = 0; r < rows; r++) {
+          for (let c = 0; c < cols; c++) {
+            const kx = padX + c * cellW + 2;
+            const ky = padY + r * cellH + 2;
+            const kw = cellW - 4;
+            const kh = cellH - 4;
+
+            ctx.fillStyle = '#f8fafc';
+            ctx.fillRect(kx, ky, kw, kh);
+
+            ctx.strokeStyle = '#94a3b8';
+            ctx.lineWidth = 1;
+            ctx.strokeRect(kx, ky, kw, kh);
+          }
+        }
+
+        // Trackpad rectangle below keyboard
+        ctx.fillStyle = '#cfd5df';
+        ctx.fillRect(88, 168, 80, 62);
+        ctx.strokeStyle = '#9aa3b2';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(88, 168, 80, 62);
+
+        const tex = new THREE.CanvasTexture(canvas);
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.needsUpdate = true;
+        return tex;
+      } catch (err) {
+        return null;
+      }
+    }
+
+    /**
+     * Generates a subtle dark display screen texture with a faint glow/grid accent.
+     */
+    function createScreenTexture() {
+      try {
+        const canvas = document.createElement('canvas');
+        canvas.width = 256;
+        canvas.height = 192;
+        const ctx = canvas.getContext('2d');
+
+        // Dark charcoal/obsidian display surface
+        const grad = ctx.createLinearGradient(0, 0, 256, 192);
+        grad.addColorStop(0, '#1e2430');
+        grad.addColorStop(1, '#11141b');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, 256, 192);
+
+        // Minimal UI lines to give depth on close inspection
+        ctx.fillStyle = 'rgba(251, 146, 60, 0.22)';
+        ctx.fillRect(24, 26, 84, 10);
+        ctx.fillStyle = 'rgba(148, 163, 184, 0.14)';
+        ctx.fillRect(24, 48, 160, 6);
+        ctx.fillRect(24, 62, 130, 6);
+        ctx.fillRect(24, 84, 96, 56);
+        ctx.fillStyle = 'rgba(229, 57, 53, 0.18)';
+        ctx.fillRect(132, 84, 96, 56);
+
+        const tex = new THREE.CanvasTexture(canvas);
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.needsUpdate = true;
+        return tex;
+      } catch (err) {
+        return null;
+      }
+    }
+
+    // Initialize Scene, Camera, and Renderer
+    const mount = document.getElementById('scene-mount');
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color('#14171f');
+    scene.fog = new THREE.FogExp2('#14171f', 0.022);
+
+    const camera = new THREE.PerspectiveCamera(
+      40,
+      mount.clientWidth / Math.max(1, mount.clientHeight),
+      0.1,
+      100
+    );
+
+    const renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      powerPreference: 'high-performance'
+    });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(mount.clientWidth, mount.clientHeight);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.08;
+    mount.appendChild(renderer.domElement);
+
+    // OrbitControls setup
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.065;
+    controls.minDistance = 3.2;
+    controls.maxDistance = 18;
+    controls.maxPolarAngle = Math.PI * 0.49; // Prevent clipping beneath the desk surface
+    controls.target.set(0, 1.05, 0.05);
+
+    // Smooth lighting setup for matte/satin plastic & soft shadows
+    const hemiLight = new THREE.HemisphereLight('#f8fafc', '#262b38', 1.05);
+    hemiLight.position.set(0, 10, 0);
+    scene.add(hemiLight);
+
+    const keyLight = new THREE.DirectionalLight('#fff8ee', 1.85);
+    keyLight.position.set(4.5, 7.5, 5.5);
+    keyLight.castShadow = true;
+    keyLight.shadow.mapSize.width = 2048;
+    keyLight.shadow.mapSize.height = 2048;
+    keyLight.shadow.camera.near = 1;
+    keyLight.shadow.camera.far = 22;
+    const d = 4.5;
+    keyLight.shadow.camera.left = -d;
+    keyLight.shadow.camera.right = d;
+    keyLight.shadow.camera.top = d;
+    keyLight.shadow.camera.bottom = -d;
+    keyLight.shadow.bias = -0.0005;
+    keyLight.shadow.normalBias = 0.02;
+    scene.add(keyLight);
+
+    const rimLight = new THREE.DirectionalLight('#93c5fd', 0.65);
+    rimLight.position.set(-5.0, 4.0, -4.5);
+    scene.add(rimLight);
+
+    const fillLight = new THREE.DirectionalLight('#fde68a', 0.35);
+    fillLight.position.set(-3.5, 2.0, 4.0);
+    scene.add(fillLight);
+
+    // Subtle studio floor / desk plane receiving soft shadows
+    const deskGeometry = new THREE.CircleGeometry(14, 64);
+    const deskMaterial = new THREE.MeshStandardMaterial({
+      color: '#1c202b',
+      roughness: 0.85,
+      metalness: 0.05
+    });
+    const deskMesh = new THREE.Mesh(deskGeometry, deskMaterial);
+    deskMesh.rotation.x = -Math.PI / 2;
+    deskMesh.position.y = 0;
+    deskMesh.receiveShadow = true;
+    scene.add(deskMesh);
+
+    // Subtle grid helper blended softly onto the studio surface
+    const gridHelper = new THREE.GridHelper(10, 20, '#334155', '#222836');
+    gridHelper.position.y = 0.002;
+    gridHelper.material.transparent = true;
+    gridHelper.material.opacity = 0.35;
+    scene.add(gridHelper);
+
+    // Procedural textures & shared materials (matte/satin 3D-printed plastic look)
+    const plasticBump = createPlasticTexture();
+    const keyboardTex = createKeyboardTexture();
+    const screenTex = createScreenTexture();
+
+    const materials = {
+      redArmchair: new THREE.MeshStandardMaterial({
+        color: '#c8141e',
+        roughness: 0.48,
+        metalness: 0.03,
+        bumpMap: plasticBump,
+        bumpScale: 0.0045
+      }),
+      orangeCharacter: new THREE.MeshStandardMaterial({
+        color: '#f07c13',
+        roughness: 0.44,
+        metalness: 0.03,
+        bumpMap: plasticBump,
+        bumpScale: 0.0045
+      }),
+      darkEye: new THREE.MeshStandardMaterial({
+        color: '#111111',
+        roughness: 0.35,
+        metalness: 0.08
+      }),
+      laptopBody: new THREE.MeshStandardMaterial({
+        color: '#e6eaf0',
+        roughness: 0.42,
+        metalness: 0.05,
+        bumpMap: plasticBump,
+        bumpScale: 0.003
+      }),
+      laptopKeyboard: new THREE.MeshStandardMaterial({
+        map: keyboardTex || null,
+        color: keyboardTex ? '#ffffff' : '#e6eaf0',
+        roughness: 0.52,
+        metalness: 0.04
+      }),
+      laptopScreen: new THREE.MeshStandardMaterial({
+        map: screenTex || null,
+        color: screenTex ? '#ffffff' : '#14161a',
+        roughness: 0.28,
+        metalness: 0.1
+      })
+    };
+
+    // Track all meshes and their exploded-view displacement vectors
+    const explodableParts = [];
+
+    /**
+     * Registers a mesh or group for exploded view animation along a given direction vector.
+     */
+    function registerExplodable(obj, explodeVec) {
+      obj.traverse((child) => {
+        if (child.isMesh) {
+          child.castShadow = true;
+          child.receiveShadow = true;
+        }
+      });
+      explodableParts.push({
+        object: obj,
+        basePos: obj.position.clone(),
+        explodeOffset: explodeVec.clone()
+      });
+    }
+
+    // Root assembly facing +Z (toward the viewer in default Front/3-4 orientation)
+    const rootAssembly = new THREE.Group();
+    scene.add(rootAssembly);
+
+    // Shared reference dimensions calibrated to match the 3D-printed reference photo
+    const innerWidth = 1.62;      // Snug inner width between the left & right red armrests
+    const wallThick = 0.32;       // Crisp thick-walled red armchair walls
+    const totalChairW = innerWidth + wallThick * 2; // 2.26
+    const totalChairD = 1.72;     // Front-to-back depth of the armchair
+    const backWallZ = -totalChairD / 2 + wallThick / 2; // -0.70
+
+    const frontApronH = 0.56;     // Shorter front red base wall creating the recessed front ledge
+    const armrestH = 0.98;        // Taller side armrests framing the recessed front ledge
+    const backrestH = 1.84;       // Tall flat red backrest
+
+    // =========================================================================
+    // 1. RED BOXY ARMCHAIR (U-shaped thick walls + recessed front base ledge)
+    // =========================================================================
+    const chairGroup = new THREE.Group();
+    rootAssembly.add(chairGroup);
+
+    // Lower front apron / seat base block (steps down below armrests so 4 orange leg blocks sit on top)
+    const seatDeckD = totalChairD - wallThick; // 1.40 (from inner backrest face to front edge)
+    const seatBase = new THREE.Mesh(
+      new THREE.BoxGeometry(innerWidth + 0.02, frontApronH, seatDeckD),
+      materials.redArmchair
+    );
+    seatBase.position.set(0, frontApronH / 2, wallThick / 2);
+    chairGroup.add(seatBase);
+    registerExplodable(seatBase, new THREE.Vector3(0, -0.32, 0));
+
+    // Tall flat backrest block at rear (-Z)
+    const backrest = new THREE.Mesh(
+      new THREE.BoxGeometry(totalChairW, backrestH, wallThick),
+      materials.redArmchair
+    );
+    backrest.position.set(0, backrestH / 2, backWallZ);
+    chairGroup.add(backrest);
+    registerExplodable(backrest, new THREE.Vector3(0, 0.24, -0.75));
+
+    // Left and right full-depth side armrest walls rising above the front apron
+    const sideWallD = totalChairD - wallThick;
+    const sideWallZ = wallThick / 2;
+
+    const leftArmrest = new THREE.Mesh(
+      new THREE.BoxGeometry(wallThick, armrestH, sideWallD),
+      materials.redArmchair
+    );
+    leftArmrest.position.set(-(innerWidth / 2 + wallThick / 2), armrestH / 2, sideWallZ);
+    chairGroup.add(leftArmrest);
+    registerExplodable(leftArmrest, new THREE.Vector3(-0.72, 0.05, 0));
+
+    const rightArmrest = new THREE.Mesh(
+      new THREE.BoxGeometry(wallThick, armrestH, sideWallD),
+      materials.redArmchair
+    );
+    rightArmrest.position.set(innerWidth / 2 + wallThick / 2, armrestH / 2, sideWallZ);
+    chairGroup.add(rightArmrest);
+    registerExplodable(rightArmrest, new THREE.Vector3(0.72, 0.05, 0));
+
+    // =========================================================================
+    // 2. ORANGE CLAWD MASCOT (Snug wide torso, arms over armrests, 4 leg blocks)
+    // =========================================================================
+    const characterGroup = new THREE.Group();
+    rootAssembly.add(characterGroup);
+
+    // Wide rectangular-block torso/head fitting snugly between the red armrests
+    const bodyW = innerWidth - 0.02; // 1.60 — snug fit between armrests
+    const bodyH = 1.38;              // Rises slightly above the 1.84 backrest (0.56 + 1.38 = 1.94)
+    const bodyD = 0.64;
+    const torsoZ = -totalChairD / 2 + wallThick + bodyD / 2 + 0.01; // Flush against backrest (-0.21)
+
+    const torsoBlock = new THREE.Mesh(
+      new THREE.BoxGeometry(bodyW, bodyH, bodyD),
+      materials.orangeCharacter
+    );
+    torsoBlock.position.set(0, frontApronH + bodyH / 2, torsoZ);
+    characterGroup.add(torsoBlock);
+    registerExplodable(torsoBlock, new THREE.Vector3(0, 0.68, -0.14));
+
+    // Two small black vertical rectangular eyes proud of the front orange face, spaced wide apart
+    const eyeW = 0.11;
+    const eyeH = 0.24;
+    const eyeD = 0.06;
+    const eyeGeo = new THREE.BoxGeometry(eyeW, eyeH, eyeD);
+    const eyeY = frontApronH + bodyH * 0.64;
+    const eyeZ = torsoZ + bodyD / 2 + eyeD / 2 - 0.01;
+
+    const leftEye = new THREE.Mesh(eyeGeo, materials.darkEye);
+    leftEye.position.set(-0.46, eyeY, eyeZ);
+    characterGroup.add(leftEye);
+    registerExplodable(leftEye, new THREE.Vector3(-0.1, 0.74, 0.34));
+
+    const rightEye = new THREE.Mesh(eyeGeo, materials.darkEye);
+    rightEye.position.set(0.46, eyeY, eyeZ);
+    characterGroup.add(rightEye);
+    registerExplodable(rightEye, new THREE.Vector3(0.1, 0.74, 0.34));
+
+    // Two protruding blocky orange arms resting directly on top of the red armrests
+    const armBlockW = 0.30;
+    const armBlockH = 0.30;
+    const armBlockD = 0.34;
+    const armGeo = new THREE.BoxGeometry(armBlockW, armBlockH, armBlockD);
+    const armY = armrestH + armBlockH / 2 - 0.005; // Resting directly atop red armrests
+
+    const leftArm = new THREE.Mesh(armGeo, materials.orangeCharacter);
+    leftArm.position.set(-(bodyW / 2 + armBlockW / 2 - 0.02), armY, torsoZ + 0.02);
+    characterGroup.add(leftArm);
+    registerExplodable(leftArm, new THREE.Vector3(-0.55, 0.52, 0.1));
+
+    const rightArm = new THREE.Mesh(armGeo, materials.orangeCharacter);
+    rightArm.position.set(bodyW / 2 + armBlockW / 2 - 0.02, armY, torsoZ + 0.02);
+    characterGroup.add(rightArm);
+    registerExplodable(rightArm, new THREE.Vector3(0.55, 0.52, 0.1));
+
+    // Four chunky 3D orange leg/foot blocks resting on top of the front red base ledge
+    // and protruding slightly forward past the front red apron wall with clear gaps
+    const legW = 0.24;
+    const legH = 0.26;
+    const legD = 0.86; // Extends from front of torso forward past the front red wall
+    const legGeo = new THREE.BoxGeometry(legW, legH, legD);
+    const legTopY = frontApronH + legH; // 0.82 — supports the laptop right above it
+    const legCenterZ = torsoZ + bodyD / 2 + legD / 2 - 0.06; // Protrudes ~0.05 past +0.86 front chair wall
+    const legXPositions = [-0.57, -0.19, 0.19, 0.57];
+
+    legXPositions.forEach((lx, idx) => {
+      const legMesh = new THREE.Mesh(legGeo, materials.orangeCharacter);
+      legMesh.position.set(lx, frontApronH + legH / 2, legCenterZ);
+      characterGroup.add(legMesh);
+      const spreadX = (idx - 1.5) * 0.14;
+      registerExplodable(legMesh, new THREE.Vector3(spreadX, 0.12, 0.58));
+    });
+
+    // =========================================================================
+    // 3. WHITE/LIGHT-GRAY LAPTOP BRIDGING ON TOP OF THE 4 ORANGE LEG BLOCKS
+    // =========================================================================
+    const laptopGroup = new THREE.Group();
+    const baseW = 1.48; // Bridges across all 4 orange leg blocks cleanly inside armrests
+    const baseH = 0.08;
+    const baseD = 0.64;
+
+    // Seated directly on top of the 4 orange leg blocks right in front of the orange torso
+    const laptopCenterZ = torsoZ + bodyD / 2 + baseD / 2 + 0.02;
+    laptopGroup.position.set(0, legTopY, laptopCenterZ);
+    // Rotate 180° around Y so keyboard faces the mascot and screen hinge sits at the front edge
+    laptopGroup.rotation.y = Math.PI;
+    rootAssembly.add(laptopGroup);
+
+    // Laptop base / keyboard chassis
+    const laptopBaseMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(baseW, baseH, baseD),
+      [
+        materials.laptopBody,     // right
+        materials.laptopBody,     // left
+        materials.laptopKeyboard, // top (keyboard & trackpad facing mascot)
+        materials.laptopBody,     // bottom
+        materials.laptopBody,     // front
+        materials.laptopBody      // back
+      ]
+    );
+    laptopBaseMesh.position.set(0, baseH / 2, 0);
+    laptopGroup.add(laptopBaseMesh);
+
+    // Subtle 3D raised keycap grid rows on top of the laptop base facing the mascot
+    const keycapGroup = new THREE.Group();
+    const keyRows = 4;
+    const keyCols = 10;
+    const keyGeo = new THREE.BoxGeometry(0.095, 0.018, 0.068);
+    for (let r = 0; r < keyRows; r++) {
+      for (let c = 0; c < keyCols; c++) {
+        const kx = -0.54 + c * 0.12;
+        const kz = -0.18 + r * 0.095;
+        const keyMesh = new THREE.Mesh(keyGeo, materials.laptopBody);
+        keyMesh.position.set(kx, baseH + 0.008, kz);
+        keycapGroup.add(keyMesh);
+      }
+    }
+    laptopGroup.add(keycapGroup);
+
+    // Screen lid hinged at the front edge of the laptop base (away from mascot), tilted ~115° open
+    const screenHinge = new THREE.Group();
+    screenHinge.position.set(0, baseH, -baseD / 2 + 0.035);
+    // Local +Z faces the mascot; negative X rotation tilts top edge away (~115° interior angle)
+    screenHinge.rotation.x = -0.44;
+    laptopGroup.add(screenHinge);
+
+    const screenW = baseW;
+    const screenH = 0.74;
+    const screenThick = 0.075;
+
+    // White/light-gray outer shell & thick bezel frame
+    const lidMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(screenW, screenH, screenThick),
+      materials.laptopBody
+    );
+    lidMesh.position.set(0, screenH / 2, 0);
+    screenHinge.add(lidMesh);
+
+    // Recessed matte black inner screen display facing the mascot's eyes
+    const bezelMargin = 0.11;
+    const displayPanel = new THREE.Mesh(
+      new THREE.BoxGeometry(screenW - bezelMargin * 2, screenH - bezelMargin * 1.8, 0.012),
+      materials.laptopScreen
+    );
+    displayPanel.position.set(0, screenH / 2 + 0.01, screenThick / 2 + 0.002);
+    screenHinge.add(displayPanel);
+
+    registerExplodable(laptopGroup, new THREE.Vector3(0, 0.45, 0.98));
+
+    // =========================================================================
+    // CAMERA PRESETS & SMOOTH TRANSITIONS
+    // =========================================================================
+    const CAMERA_PRESETS = {
+      '3/4': {
+        pos: new THREE.Vector3(3.6, 2.85, 4.2),
+        target: new THREE.Vector3(0, 1.05, 0.05)
+      },
+      'Front': {
+        pos: new THREE.Vector3(0, 1.55, 5.2),
+        target: new THREE.Vector3(0, 1.05, 0.08)
+      },
+      'Side': {
+        pos: new THREE.Vector3(5.0, 1.65, 0.2),
+        target: new THREE.Vector3(0, 1.05, 0.05)
+      },
+      'Top': {
+        pos: new THREE.Vector3(0.01, 5.8, 1.4),
+        target: new THREE.Vector3(0, 0.95, 0.05)
+      }
+    };
+
+    let cameraTransition = null;
+
+    function setCameraPreset(presetName, instant = false) {
+      const preset = CAMERA_PRESETS[presetName];
+      if (!preset) return;
+
+      if (instant) {
+        camera.position.copy(preset.pos);
+        controls.target.copy(preset.target);
+        controls.update();
+        cameraTransition = null;
+      } else {
+        cameraTransition = {
+          startPos: camera.position.clone(),
+          endPos: preset.pos.clone(),
+          startTarget: controls.target.clone(),
+          endTarget: preset.target.clone(),
+          progress: 0,
+          duration: 0.65
+        };
+      }
+
+      // Update active preset button styling
+      document.querySelectorAll('.preset-btn').forEach((btn) => {
+        const isActive = btn.dataset.preset === presetName;
+        btn.classList.toggle('bg-orange-500', isActive);
+        btn.classList.toggle('text-white', isActive);
+        btn.classList.toggle('shadow-sm', isActive);
+        btn.classList.toggle('text-neutral-300', !isActive);
+        btn.classList.toggle('hover:bg-white/10', !isActive);
+      });
+    }
+
+    // Cancel automatic camera glide if user manually grabs the controls
+    controls.addEventListener('start', () => {
+      cameraTransition = null;
+    });
+
+    // =========================================================================
+    // UI CONTROLS & INTERACTION HANDLERS
+    // =========================================================================
+    let autoRotateEnabled = false;
+    let wireframeEnabled = false;
+    let explodeFactor = 0; // 0.0 to 1.0
+
+    function applyExplodeFactor(factor) {
+      explodeFactor = Math.max(0, Math.min(1, factor));
+      for (const item of explodableParts) {
+        item.object.position.copy(item.basePos).addScaledVector(item.explodeOffset, explodeFactor);
+      }
+    }
+
+    // Preset buttons
+    document.querySelectorAll('.preset-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        setCameraPreset(btn.dataset.preset, false);
+      });
+    });
+
+    // Auto-rotate toggle
+    const btnRotate = document.getElementById('btn-rotate');
+    const rotateStateLabel = document.getElementById('rotate-state');
+    btnRotate.addEventListener('click', () => {
+      autoRotateEnabled = !autoRotateEnabled;
+      controls.autoRotate = autoRotateEnabled;
+      controls.autoRotateSpeed = 2.2;
+      rotateStateLabel.textContent = autoRotateEnabled ? 'On' : 'Off';
+      btnRotate.classList.toggle('border-orange-400/60', autoRotateEnabled);
+      btnRotate.classList.toggle('bg-orange-500/15', autoRotateEnabled);
+    });
+
+    // Wireframe toggle
+    const btnWireframe = document.getElementById('btn-wireframe');
+    const wireframeStateLabel = document.getElementById('wireframe-state');
+    btnWireframe.addEventListener('click', () => {
+      wireframeEnabled = !wireframeEnabled;
+      Object.values(materials).forEach((mat) => {
+        mat.wireframe = wireframeEnabled;
+      });
+      wireframeStateLabel.textContent = wireframeEnabled ? 'On' : 'Off';
+      btnWireframe.classList.toggle('border-sky-400/60', wireframeEnabled);
+      btnWireframe.classList.toggle('bg-sky-500/15', wireframeEnabled);
+    });
+
+    // Exploded view slider
+    const explodeSlider = document.getElementById('explode-slider');
+    const explodePercent = document.getElementById('explode-percent');
+    explodeSlider.addEventListener('input', (e) => {
+      const val = Number(e.target.value) || 0;
+      explodePercent.textContent = `${val}%`;
+      applyExplodeFactor(val / 100);
+    });
+
+    // Reset button
+    document.getElementById('btn-reset').addEventListener('click', () => {
+      explodeSlider.value = 0;
+      explodePercent.textContent = '0%';
+      applyExplodeFactor(0);
+
+      if (wireframeEnabled) {
+        btnWireframe.click();
+      }
+      if (autoRotateEnabled) {
+        btnRotate.click();
+      }
+      setCameraPreset('3/4', false);
+    });
+
+    // Responsive window resize handler
+    function handleResize() {
+      const width = mount.clientWidth;
+      const height = Math.max(1, mount.clientHeight);
+      camera.aspect = width / height;
+      camera.updateProjectionMatrix();
+      renderer.setSize(width, height);
+    }
+    window.addEventListener('resize', handleResize);
+
+    // Initialize default 3/4 view immediately
+    setCameraPreset('3/4', true);
+
+    // Animation loop
+    let lastTime = performance.now();
+
+    function animate(now = performance.now()) {
+      requestAnimationFrame(animate);
+
+      const dt = Math.min(0.1, (now - lastTime) / 1000);
+      lastTime = now;
+
+      // Ease camera preset transition if active
+      if (cameraTransition) {
+        cameraTransition.progress += dt / cameraTransition.duration;
+        const t = Math.min(1, cameraTransition.progress);
+        // Cubic ease-in-out
+        const eased = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+
+        camera.position.lerpVectors(cameraTransition.startPos, cameraTransition.endPos, eased);
+        controls.target.lerpVectors(cameraTransition.startTarget, cameraTransition.endTarget, eased);
+
+        if (t >= 1) {
+          cameraTransition = null;
+        }
+      }
+
+      controls.update();
+      renderer.render(scene, camera);
+    }
+
+    // Start animation loop on window load
+    window.addEventListener('load', () => {
+      handleResize();
+      animate(performance.now());
+    });
+
+    // Also start immediately in case load already fired
+    if (document.readyState === 'complete') {
+      handleResize();
+      animate(performance.now());
+    }
+  </script>
+</body>
+</html>
